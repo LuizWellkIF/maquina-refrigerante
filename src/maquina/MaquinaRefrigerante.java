@@ -5,19 +5,36 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/**
+ * Representa a versão inicial (pré-refatoração) da Máquina de Refrigerantes.
+ * Concentra o controle de estoque, o gerenciamento financeiro isolado (troco vs. vendas)
+ * e todo o fluxo de validação e cálculo da compra em uma única classe.
+ */
 public class MaquinaRefrigerante {
+
+    // =========================================================================
+    // BLOCO 1: ESTRUTURA DE DADOS E ISOLAMENTO FINANCEIRO
+    // =========================================================================
+    // Define o catálogo de produtos e separa fisicamente o dinheiro em dois mapas
+    // distintos. Essa separação garante a regra de negócio principal: o dinheiro
+    // inserido pela manutenção para troco nunca se mistura com a receita das vendas.
     private List<Produto> produtos;
-    // Dinheiro adicionado na manuten��o APENAS para troco
     private Map<Double, Integer> caixaTroco;
-    // Dinheiro recebido das vendas (NUNCA se mistura com o caixaTroco)
     private Map<Double, Integer> caixaVendas;
 
+    // Denominações aceitas ordenadas da maior para a menor para viabilizar o
+    // algoritmo guloso (greedy) no momento de calcular o troco.
     private static final double[] DENOMINACOES = {10.0, 5.0, 2.0, 1.0, 0.5};
 
+    // =========================================================================
+    // BLOCO 2: INICIALIZAÇÃO DO ESTADO DA MÁQUINA
+    // =========================================================================
+    // Zera os compartimentos de cédulas e moedas em ambos os caixas e pré-carrega
+    // a máquina com 5 produtos de preços distintos para operação imediata.
     public MaquinaRefrigerante() {
-        this.produtos = new ArrayList<Produto>();
-        this.caixaTroco = new LinkedHashMap<Double, Integer>();
-        this.caixaVendas = new LinkedHashMap<Double, Integer>();
+        this.produtos = new ArrayList<>();
+        this.caixaTroco = new LinkedHashMap<>();
+        this.caixaVendas = new LinkedHashMap<>();
 
         for (double valor : DENOMINACOES) {
             caixaTroco.put(valor, 0);
@@ -25,13 +42,20 @@ public class MaquinaRefrigerante {
         }
 
         produtos.add(new Produto("Coca-Cola", 5.50, 5));
-        produtos.add(new Produto("Guaran�", 4.50, 5));
+        produtos.add(new Produto("Guaraná", 4.50, 5));
         produtos.add(new Produto("Fanta Laranja", 4.00, 5));
         produtos.add(new Produto("Sprite", 5.00, 5));
-        produtos.add(new Produto("�gua Mineral", 2.50, 5));
+        produtos.add(new Produto("Água Mineral", 2.50, 5));
     }
 
-    // Manuten��o
+    // =========================================================================
+    // BLOCO 3: OPERAÇÕES DE MANUTENÇÃO E RELATÓRIO DE RENDA
+    // =========================================================================
+    // Métodos exclusivos do operador/técnico:
+    // - adicionarDinheiroTroco: abastece apenas o reservatório de troco.
+    // - adicionarProduto: repõe estoque de um item existente ou cadastra um novo.
+    // - getTotalVendas / getTotalCaixaTroco / gerarRelatorioRenda: consolidam e
+    //   exibem a arrecadação líquida separada do saldo reservado para troco.
     public boolean adicionarDinheiroTroco(double valor, int quantidade) {
         if (caixaTroco.containsKey(valor) && quantidade > 0) {
             caixaTroco.put(valor, caixaTroco.get(valor) + quantidade);
@@ -68,9 +92,9 @@ public class MaquinaRefrigerante {
 
     public String gerarRelatorioRenda() {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== RELAT�RIO DE RENDA (CAIXA DE VENDAS) ===\n");
+        sb.append("=== RELATÓRIO DE RENDA (CAIXA DE VENDAS) ===\n");
         for (Map.Entry<Double, Integer> entry : caixaVendas.entrySet()) {
-            sb.append(String.format("R$ %.2f: %d unidade(s)\n", entry.getKey(), entry.getValue()));
+            sb.append(String.format("R$ %.2f : %d unidade(s)\n", entry.getKey(), entry.getValue()));
         }
         sb.append(String.format("TOTAL ARRECADADO EM VENDAS: R$ %.2f\n", getTotalVendas()));
         sb.append(String.format("SALDO SEPARADO NO CAIXA DE TROCO: R$ %.2f\n", getTotalCaixaTroco()));
@@ -81,7 +105,17 @@ public class MaquinaRefrigerante {
         return produtos;
     }
 
-    // Cliente
+    // =========================================================================
+    // BLOCO 4: FLUXO DE COMPRA DO CLIENTE (PONTO CRÍTICO DE COMPLEXIDADE)
+    // =========================================================================
+    // Concentra todas as etapas da venda em um único método com vários desvios
+    // condicionais aninhados (elevando a Complexidade Ciclomática de McCabe e o NBD):
+    //   1. Valida se o índice e o estoque do produto estão disponíveis.
+    //   2. Soma e valida se as cédulas/moedas inseridas são aceitas pela máquina.
+    //   3. Verifica se o valor pago cobre o preço do refrigerante.
+    //   4. Simula o troco (da maior para a menor nota) usando apenas o caixaTroco.
+    //   5. Efetiva a transação (baixa troco, guarda pagamento em vendas e reduz estoque)
+    //      somente se for possível devolver o troco exato.
     public String efetuarCompra(int indiceProduto, Map<Double, Integer> pagamento) {
         if (indiceProduto >= 0 && indiceProduto < produtos.size()) {
             Produto produto = produtos.get(indiceProduto);
@@ -89,6 +123,7 @@ public class MaquinaRefrigerante {
                 double totalPago = 0.0;
                 boolean dinheiroValido = true;
 
+                // Sub-bloco 4.1: Conferência e soma do dinheiro inserido pelo cliente
                 for (Map.Entry<Double, Integer> entry : pagamento.entrySet()) {
                     if (caixaVendas.containsKey(entry.getKey()) && entry.getValue() >= 0) {
                         totalPago += entry.getKey() * entry.getValue();
@@ -101,9 +136,10 @@ public class MaquinaRefrigerante {
                 if (dinheiroValido) {
                     if (totalPago >= produto.getPreco()) {
                         double trocoNecessario = Math.round((totalPago - produto.getPreco()) * 100.0) / 100.0;
-                        Map<Double, Integer> trocoEntregue = new LinkedHashMap<Double, Integer>();
+                        Map<Double, Integer> trocoEntregue = new LinkedHashMap<>();
                         double restante = trocoNecessario;
 
+                        // Sub-bloco 4.2: Algoritmo guloso para composição do troco
                         if (trocoNecessario > 0) {
                             for (double valor : DENOMINACOES) {
                                 int disponivel = caixaTroco.get(valor);
@@ -119,32 +155,30 @@ public class MaquinaRefrigerante {
                             }
                         }
 
+                        // Sub-bloco 4.3: Efetivação atômica (só altera estado se restante == 0)
                         if (restante == 0.0) {
-                            // Debita apenas do caixa de troco
                             for (Map.Entry<Double, Integer> entry : trocoEntregue.entrySet()) {
                                 caixaTroco.put(entry.getKey(), caixaTroco.get(entry.getKey()) - entry.getValue());
                             }
-                            // Credita o pagamento apenas no caixa de vendas
                             for (Map.Entry<Double, Integer> entry : pagamento.entrySet()) {
                                 caixaVendas.put(entry.getKey(), caixaVendas.get(entry.getKey()) + entry.getValue());
                             }
                             produto.removerUmaUnidade();
-                            return String.format("Compra realizada! Produto: %s | Troco: R$ %.2f",
-                                    produto.getNome(), trocoNecessario);
+                            return String.format("Compra realizada! Produto: %s | Troco: R$ %.2f", produto.getNome(), trocoNecessario);
                         } else {
-                            return "Erro: M�quina sem troco suficiente.";
+                            return "Erro: Máquina sem troco suficiente.";
                         }
                     } else {
                         return "Erro: Valor pago insuficiente.";
                     }
                 } else {
-                    return "Erro: C�dula ou moeda inv�lida.";
+                    return "Erro: Cédula ou moeda inválida.";
                 }
             } else {
                 return "Erro: Produto sem estoque.";
             }
         } else {
-            return "Erro: Produto inv�lido.";
+            return "Erro: Produto inválido.";
         }
     }
 }
